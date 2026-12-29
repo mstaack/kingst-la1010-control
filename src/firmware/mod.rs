@@ -234,7 +234,12 @@ pub fn dirs(cli: Option<&Path>) -> Vec<PathBuf> {
     if let Some(p) = env::var_os("XDG_DATA_HOME") {
         v.push(PathBuf::from(p).join("la1010"));
     }
-    if let Some(h) = env::var_os("HOME") {
+    // Not HOME on Windows: Git Bash sets it but PowerShell and cmd do not.
+    if cfg!(windows) {
+        if let Some(p) = env::var_os("LOCALAPPDATA") {
+            v.push(PathBuf::from(p).join("la1010"));
+        }
+    } else if let Some(h) = env::var_os("HOME") {
         v.push(PathBuf::from(h).join(".local/share/la1010"));
     }
     v
@@ -417,5 +422,12 @@ mod tests {
     fn cli_dir_comes_first() {
         let d = dirs(Some(Path::new("/x")));
         assert_eq!(d[0], PathBuf::from("/x"));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn default_dir_is_local_app_data() {
+        let base = PathBuf::from(env::var_os("LOCALAPPDATA").unwrap());
+        assert_eq!(dirs(None).last(), Some(&base.join("la1010")));
     }
 }

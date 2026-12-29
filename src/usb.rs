@@ -19,6 +19,50 @@ pub struct Usb {
     ep_out: Option<nusb::Endpoint<Bulk, Out>>,
 }
 
+impl Usb {
+    /// Handle for control transfers. WinUSB only offers them on a claimed interface.
+    #[cfg(windows)]
+    fn ctrl(&self) -> Result<&nusb::Interface> {
+        self.intf
+            .as_ref()
+            .ok_or_else(|| Error::Device("interface not claimed".into()))
+    }
+
+    #[cfg(not(windows))]
+    fn ctrl(&self) -> Result<&nusb::Device> {
+        Ok(&self.dev)
+    }
+
+    fn claim(&mut self) -> Result<()> {
+        if self.intf.is_none() {
+            let intf = self.dev.claim_interface(0).wait().map_err(claim_err)?;
+            self.intf = Some(intf);
+        }
+        Ok(())
+    }
+}
+
+/// Windows does not list a device that has no driver, so it looks like an unplugged one.
+fn not_found() -> Error {
+    let hint = if cfg!(windows) {
+        "; if it is plugged in, it needs the WinUSB driver that KingstVIS installs"
+    } else {
+        ""
+    };
+    Error::Device(format!("no Kingst LA1010 found (USB 77a1:01a2){hint}"))
+}
+
+fn claim_err(e: nusb::Error) -> Error {
+    if cfg!(windows) {
+        usb_err(
+            "claim interface 0 (close KingstVIS if it is running; the device needs the WinUSB driver that KingstVIS installs)",
+            e,
+        )
+    } else {
+        usb_err("claim interface 0", e)
+    }
+}
+
 fn usb_err(what: &str, e: impl std::fmt::Display) -> Error {
     Error::Device(format!("{what}: {e}"))
 }
@@ -34,7 +78,7 @@ impl Transport for Usb {
             length: len,
         };
         let d = self
-            .dev
+            .ctrl()?
             .control_in(req, TIMEOUT)
             .wait()
             .map_err(|e| usb_err(&format!("control in 0x{request:02x}"), e))?;
@@ -56,7 +100,7 @@ impl Transport for Usb {
             index,
             data,
         };
-        self.dev
+        self.ctrl()?
             .control_out(req, TIMEOUT)
             .wait()
             .map_err(|e| usb_err(&format!("control out 0x{request:02x}"), e))
@@ -92,13 +136,17 @@ fn open_raw() -> Result<Usb> {
         .wait()
         .map_err(|e| usb_err("list USB devices", e))?
         .find(|d| d.vendor_id() == VID && d.product_id() == PID)
-        .ok_or_else(|| Error::Device("no Kingst LA1010 found (USB 77a1:01a2)".into()))?;
+        .ok_or_else(not_found)?;
     let dev = info.open().wait().map_err(|e| usb_err("open device", e))?;
-    Ok(Usb {
+    #[allow(unused_mut)]
+    let mut usb = Usb {
         dev,
         intf: None,
         ep_out: None,
-    })
+    };
+    #[cfg(windows)]
+    usb.claim()?;
+    Ok(usb)
 }
 
 /// The EZ-USB loader stalls vendor requests other than 0xA0; our firmware answers EEPROM reads.
@@ -110,15 +158,15 @@ fn wait_reenumeration() -> Result<Usb> {
     sleep(Duration::from_millis(1800));
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
-        if let Ok(u) = open_raw()
-            && fx2_running(&u)
-        {
-            return Ok(u);
-        }
+        let why = match open_raw() {
+            Ok(u) if fx2_running(&u) => return Ok(u),
+            Ok(_) => "firmware does not answer".to_string(),
+            Err(e) => e.to_string(),
+        };
         if Instant::now() > deadline {
-            return Err(Error::Device(
-                "device did not re-enumerate within 3 s after FX2 firmware upload".into(),
-            ));
+            return Err(Error::Device(format!(
+                "device not ready within 3 s after FX2 firmware upload: {why}"
+            )));
         }
         sleep(Duration::from_millis(200));
     }
@@ -137,6 +185,8 @@ pub fn open(fw_dir: Option<&Path>) -> Result<Opened> {
     let mut fx2_loaded = false;
     if !fx2_running(&usb) {
         let fw = firmware::load(firmware::FX2, fw_dir)?;
+        // Windows configures the device itself and WinUSB cannot change it.
+        #[cfg(not(windows))]
         usb.dev
             .set_configuration(1)
             .wait()
@@ -146,12 +196,7 @@ pub fn open(fw_dir: Option<&Path>) -> Result<Opened> {
         usb = wait_reenumeration()?;
         fx2_loaded = true;
     }
-    usb.intf = Some(
-        usb.dev
-            .claim_interface(0)
-            .wait()
-            .map_err(|e| usb_err("claim interface 0", e))?,
-    );
+    usb.claim()?;
     let id = device::identify(&usb)?;
     let mut fpga_loaded = false;
     if !device::fpga_ready(&usb)? {

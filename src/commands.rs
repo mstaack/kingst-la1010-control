@@ -217,7 +217,7 @@ fn fetch(url: &str, json: bool) -> Result<Vec<firmware::Blob>> {
         eprint!("\rla1010: downloading {:.1}{total} MB", n as f64 / 1e6);
     });
     if show && last != u64::MAX {
-        eprint!("\r\x1b[2K");
+        eprint!("\r{:40}\r", ""); // spaces: legacy Windows consoles lack ANSI escapes
     }
     res
 }

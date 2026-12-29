@@ -14,7 +14,7 @@ It is built for two kinds of users at once:
   that always stop on their own, so nothing hangs waiting for a signal that never comes.
 
 Supported hardware: LA1010 revisions a0, a1 and a2 (EEPROM magic 0x04, 0x07, 0x0a); tested on a2.
-Runs on macOS and Linux.
+Runs on macOS, Linux and Windows.
 
 ## Quick start
 
@@ -60,6 +60,14 @@ sudo udevadm control --reload && sudo udevadm trigger   # then unplug and replug
 
 The same rule ships as `contrib/99-la1010.rules`. macOS needs nothing.
 
+### Windows: USB driver
+
+`la1010` talks to the analyzer through WinUSB. Installing
+[KingstVIS](https://www.qdkingst.com) sets up the right driver. Close KingstVIS before running
+`la1010`: only one program can use the analyzer at a time.
+
+There is no prebuilt Windows binary yet; use `cargo install --path .` from a checkout.
+
 ## Firmware
 
 The LA1010 has no firmware of its own in flash. Every time it is plugged in, the host has to load
@@ -85,10 +93,10 @@ la1010 firmware extract KingstVIS_v3.6.6.tar.gz     # offline: from a tarball, d
 
 Both accept `--out DIR` to choose where the files go. Otherwise they are installed into, and later
 looked up in, the first of: `--firmware-dir`, `$LA1010_FIRMWARE_DIR`, `$XDG_DATA_HOME/la1010`,
-`~/.local/share/la1010`. Each file is checked against the sizes and CRC32 values from KingstVIS
+`~/.local/share/la1010` (on Windows `%LOCALAPPDATA%\la1010`). Each file is checked against the sizes and CRC32 values from KingstVIS
 v3.6.6; files from other versions are installed with a warning.
 
-The download uses the system TLS library (OpenSSL on Linux, Security.framework on macOS), because
+The download uses the system TLS library (OpenSSL on Linux, Security.framework on macOS, SChannel on Windows), because
 the Kingst server only offers legacy TLS 1.2 cipher suites.
 
 ## Commands

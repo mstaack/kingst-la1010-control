@@ -30,7 +30,7 @@ pub struct Cli {
     /// NDJSON on stdout, JSON errors on stderr
     #[arg(long, global = true)]
     pub json: bool,
-    /// Firmware directory (default: $LA1010_FIRMWARE_DIR, $XDG_DATA_HOME/la1010, ~/.local/share/la1010)
+    /// Firmware directory (default: $LA1010_FIRMWARE_DIR, $XDG_DATA_HOME/la1010, ~/.local/share/la1010, %LOCALAPPDATA%\la1010 on Windows)
     #[arg(long, global = true, value_name = "DIR")]
     pub firmware_dir: Option<PathBuf>,
     #[command(subcommand)]
